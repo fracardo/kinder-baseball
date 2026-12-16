@@ -1010,7 +1010,8 @@
     else if (out.result === 'tagAdvance') text = t('tagAdvanceText');
     if (out.result === 'infieldFly' && out.error) text += ' ' + t('errDropIF');
     else if (out.error === 'misplay') text += ' ' + t('errMisplayText');
-    if (play.type === 'hit' && play.dropLabel && !out.error) text += ' ' + t('noCatchText');
+    // only worth saying when somebody was on base
+    if (play.type === 'hit' && play.dropLabel && !out.error && basesBefore.slice(1).some((r) => r !== null)) text += ' ' + t('noCatchText');
     if (out.result === 'held') text = t('heldText', { base: baseName(play.forgot || 1) });
     if (out.uncovered) {
       text = (out.result === 'uncovered' ? '' : text + ' ') + t('uncoveredText', { base: baseName(out.uncovered) });
