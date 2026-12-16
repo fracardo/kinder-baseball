@@ -297,3 +297,23 @@ table.sortable th.sorth::after { content: attr(data-arrow); font-size: 0.8em; }
   .setup-row { grid-template-columns: auto 1fr auto; font-size: 17px; padding: 8px 10px; row-gap: 4px; }
   .setup-row > :first-child { grid-column: 1 / -1; font-size: 14px; opacity: 0.8; }
 }
+
+/* phones: show only the fair territory (foul poles at the edges) */
+@media (pointer: coarse), (max-width: 700px), (max-height: 520px) {
+  .field-wrap { overflow: hidden; aspect-ratio: 684 / 536; border-radius: 14px; }
+  .field-wrap canvas, .field-wrap canvas[width] { width: 131.58% !important; max-width: none !important; max-height: none !important; height: auto !important; margin: -9.36% 0 0 -15.79% !important; border-radius: 0; }
+  td.team { white-space: nowrap; }
+  #message { font-size: 18px; line-height: 1.3; }
+  #choices { gap: 8px; }
+  #choices button { font-size: 18px; padding: 10px 16px; min-height: 46px; justify-content: center; text-align: center; }
+}
+@media (orientation: portrait) and (max-width: 700px) {
+  .field-wrap { width: 100%; }
+  .board table { font-size: 15px; }
+  #batter { font-size: 14px; }
+  #choices button { flex: 1 1 100%; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .game-main > .field-wrap { height: calc(100dvh - 16px); width: auto; max-width: 62vw; }
+  #choices button { font-size: 16px; flex: 1 1 45%; }
+}

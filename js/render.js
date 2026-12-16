@@ -299,6 +299,9 @@
     g.font = '900 64px system-ui, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
+    // stay inside the part of the field a phone shows
+    const tw = g.measureText(bn.text).width;
+    if (tw > 620) g.scale(620 / tw, 620 / tw);
     g.lineWidth = 10;
     g.strokeStyle = 'rgba(0,0,0,0.55)';
     g.strokeText(bn.text, 0, 0);

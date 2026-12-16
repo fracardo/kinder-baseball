@@ -177,7 +177,7 @@
     for (let i = 1; i <= cols; i++) html += '<th>' + i + '</th>';
     html += '<th>' + t('runsLabel') + '</th><th>' + t('hitsLabel') + '</th><th>' + t('errorsLabel') + '</th></tr>';
     for (let tm = 0; tm < 2; tm++) {
-      html += '<tr><td class="team" style="--c:' + s.teams[tm].color + ';--a:' + s.teams[tm].accent + '">' + esc(s.teams[tm].short) + (s.human === tm ? ' ★' : '') + '</td>';
+      html += '<tr><td class="team" style="--c:' + s.teams[tm].color + ';--a:' + s.teams[tm].accent + '">' + esc(s.teams[tm].short) + (s.human === tm ? '&nbsp;★' : '') + '</td>';
       for (let i = 1; i <= cols; i++) {
         const v = s.lineScore[tm][i - 1];
         const cur = !s.over && i === s.inning && tm === s.half;
