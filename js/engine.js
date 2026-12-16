@@ -1241,10 +1241,19 @@
     if (!air || s.outs === 2) play.runDelay = 0;
     else if (play.missedCatch !== undefined) play.runDelay = (play.tLand || 0) * 0.85;
     else play.runDelay = play.hit.type === 'line' ? Math.min(play.tLand || 0, 3) * 0.3 : Math.min(play.tLand || 0, 3) * 0.5;
+    // a grounder an infielder lets through: a runner who is not forced holds until the ball is past him
+    play.runDelays = {};
+    if (play.error === 'fumble' && play.touch && s.outs < 2) {
+      for (let b = 1; b <= 3; b++) {
+        let forced = true;
+        for (let k = 1; k < b; k++) if (s.bases[k] === null) forced = false;
+        if (s.bases[b] !== null && !forced) play.runDelays[b] = play.touch.t + 0.3;
+      }
+    }
     const throwArr = (b) => play.time + throwTime(play.fieldAt, b, armOf(s));
     const arrive = (m, b) => {
       const v = runnerV(s, m.runner);
-      const delay = m.from === 0 ? BAT_DELAY : play.runDelay;
+      const delay = m.from === 0 ? BAT_DELAY : play.runDelays[m.from] !== undefined ? play.runDelays[m.from] : play.runDelay;
       return delay + ((b - m.from) * 90) / v + 0.15 * Math.max(0, b - m.from - 1); // turning a base costs time
     };
 
@@ -1341,7 +1350,7 @@
 
   // How far a runner has run (feet along the bases) when the fielder gets the ball
   function runnerProgress(play, runnerFrom, maxFeet, speed) {
-    const delay = runnerFrom === 0 ? BAT_DELAY : play.runDelay || 0;
+    const delay = runnerFrom === 0 ? BAT_DELAY : play.runDelays && play.runDelays[runnerFrom] !== undefined ? play.runDelays[runnerFrom] : play.runDelay || 0;
     return Math.max(0, Math.min((speed || RUN) * (play.time - delay), maxFeet));
   }
   // ---- Applying a play
