@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Kinder-Baseball</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#17331d">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+</head>
+<body>
+  <!-- Main menu -->
+  <section id="screen-menu" class="screen menu">
+    <div class="logo">&#9918;</div>
+    <h1 data-t="title"></h1>
+    <p class="sub" data-t="subtitle"></p>
+    <div class="menu-buttons">
+      <button id="btn-play" class="big"><span class="key">1</span><span class="label" data-t="play"></span></button>
+      <button id="btn-season" class="big"><span class="key">2</span><span class="label" data-t="season"></span></button>
+      <button id="btn-lang" class="big"><span class="key">3</span><span class="label"></span></button>
+      <button id="btn-sound" class="big"><span class="key">4</span><span class="label"></span></button>
+      <button id="btn-editor" class="big"><span class="key">5</span><span class="label" data-t="editTeams"></span></button>
+    </div>
+  </section>
+
+  <!-- Season -->
+  <section id="screen-season" class="screen season" hidden>
+    <div id="season"></div>
+  </section>
+
+  <!-- Lineup before a game -->
+  <section id="screen-lineup" class="screen editor" hidden>
+    <div id="lineup" class="lineup"></div>
+  </section>
+
+  <!-- Team editor -->
+  <section id="screen-editor" class="screen editor" hidden>
+    <h2 data-t="editTeams"></h2>
+    <div id="editor"></div>
+  </section>
+
+  <!-- Game setup -->
+  <section id="screen-setup" class="screen setup" hidden>
+    <h2 data-t="setupTitle"></h2>
+    <div id="setup-rows"></div>
+    <div class="setup-actions">
+      <button id="btn-back"><span class="key">Esc</span><span data-t="back"></span></button>
+      <button id="btn-start" class="primary"><span class="key">Enter</span><span data-t="start"></span></button>
+    </div>
+    <p class="help" data-t="setupHelp"></p>
+  </section>
+
+  <!-- Playing -->
+  <section id="screen-game" class="screen game" hidden>
+   <div class="game-grid">
+   <div class="game-main">
+    <header class="board">
+      <table id="linescore"></table>
+      <div class="board-right">
+        <div id="inning"></div>
+        <div id="count"></div>
+      </div>
+    </header>
+    <div id="batter"></div>
+    <div class="field-wrap">
+      <canvas id="field"></canvas>
+      <div id="pause" class="pause" hidden>
+        <h2 data-t="paused"></h2>
+        <button id="btn-resume"><span class="key">1</span><span data-t="resume"></span></button>
+        <button id="btn-quit"><span class="key">2</span><span data-t="quit"></span></button>
+        <button id="btn-subs"><span class="key">3</span><span data-t="subsOpen"></span></button>
+      </div>
+      <div id="subpanel" class="pause subpanel" hidden></div>
+      <div id="explain" class="pause explain" hidden></div>
+    </div>
+    <div id="message"></div>
+    <div id="tip"></div>
+    <div id="choices"></div>
+    <div class="explain-row"><button id="btn-pause" class="small"><span>&#10074;&#10074;</span><span data-t="pauseBtn"></span></button><button id="btn-explain" class="small"><span class="key">X</span><span data-t="exButton"></span></button></div>
+    <p class="help" data-t="keysHelp"></p>
+   </div>
+   <aside id="sidebar"></aside>
+   </div>
+  </section>
+
+  <!-- Game over -->
+  <section id="screen-over" class="screen over" hidden>
+    <h2 data-t="gameOver"></h2>
+    <h1 id="over-title"></h1>
+    <p id="over-score"></p>
+    <table id="over-linescore"></table>
+    <p id="over-extra"></p>
+    <div class="menu-buttons">
+      <button id="btn-again" class="big"><span class="key">1</span><span id="again-label" data-t="playAgain"></span></button>
+      <button id="btn-menu" class="big"><span class="key">2</span><span data-t="menu"></span></button>
+    </div>
+  </section>
+
+  <script src="js/i18n.js"></script>
+  <script src="js/teams.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/editor.js"></script>
+  <script src="js/lineup.js"></script>
+  <script src="js/season.js"></script>
+  <script src="js/seasonui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
