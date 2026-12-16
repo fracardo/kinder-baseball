@@ -100,6 +100,13 @@
   // ---- Game state
   function newGame(opts) {
     // opts: { away, home, human: 0|1|null, innings, mercy, players, difficulty }
+    // with 10 fielders there is no CF: left-centre (LC) and right-centre (RC)
+    const ten = opts.players === 10;
+    const fixPos = (team) => ({
+      ...team,
+      lineup: team.lineup.map((p) => (ten && p.pos === 'CF' ? { ...p, pos: 'RC' } : !ten && p.pos === 'RC' ? { ...p, pos: 'CF' } : p)),
+    });
+    opts = { ...opts, away: fixPos(opts.away), home: fixPos(opts.home) };
     const box = (team) => team.lineup.map(() => ({ ab: 0, r: 0, h: 0, rbi: 0, bb: 0, k: 0, hbp: 0, d2: 0, d3: 0, hr: 0 }));
     return {
       settings: {

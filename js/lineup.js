@@ -23,7 +23,7 @@
 
   // where each position stands on the little field (distance in feet, angle: negative = left field)
   const SPOTS9 = { P: [60, 0], C: [-14, 0], '1B': [110, 36], '2B': [150, 14], SS: [150, -14], '3B': [110, -36], LF: [255, -28], CF: [290, 0], RF: [255, 28] };
-  const SPOTS10 = { ...SPOTS9, LF: [245, -33], LC: [282, -11], CF: [282, 11], RF: [245, 33] };
+  const SPOTS10 = { ...SPOTS9, LF: [245, -33], LC: [282, -11], RC: [282, 11], RF: [245, 33] };
   const spotXY = (pos) => {
     const s = (o.players === 10 ? SPOTS10 : SPOTS9)[pos];
     if (!s) return null;
@@ -96,8 +96,9 @@
       const xy = spotXY(p.pos);
       if (!xy) continue;
       const sel = picked && picked.name === p.name ? ' picked' : '';
-      const fav = p.fav && p.fav !== p.pos ? ' title="' + esc(t('edFav') + ': ' + p.fav) + '"' : '';
-      html += '<div class="lu-spot' + sel + (p.fav === p.pos ? ' fav' : '') + '" draggable="true" data-kind="field" data-name="' + esc(p.name) + '" style="left:' + left(xy.x) + '%;top:' + top(xy.y) + '%"' + fav + '><b>' + esc(p.pos) + '</b><span>#' + p.num + ' ' + esc(short(p.name)) + '</span></div>';
+      const favHere = p.fav === p.pos || (p.fav === 'CF' && p.pos === 'RC');
+      const fav = p.fav && !favHere ? ' title="' + esc(t('edFav') + ': ' + p.fav) + '"' : '';
+      html += '<div class="lu-spot' + sel + (favHere ? ' fav' : '') + '" draggable="true" data-kind="field" data-name="' + esc(p.name) + '" style="left:' + left(xy.x) + '%;top:' + top(xy.y) + '%"' + fav + '><b>' + esc(p.pos) + '</b><span>#' + p.num + ' ' + esc(short(p.name)) + '</span></div>';
     }
     html += '</div>';
     if (pit) html += '<p class="lu-pinfo">' + t('luPitcher') + ': <b>#' + pit.num + ' ' + esc(pit.name) + '</b> · ' + t('pitchGrades', { hand: pit.throws || 'R', velo: pit.velo || 'C', ctl: pit.ctl || 'C' }) + (o.info && o.info(pit, 'p') ? ' · ' + esc(o.info(pit, 'p')) : '') + '</p>';
@@ -286,7 +287,9 @@
       dh = null;
       picked = null;
       note = '';
-      initial = opts.lineup.lineup.map((p) => ({ ...p }));
+      // 10 fielders: no CF, but left-centre (LC) and right-centre (RC)
+      const ten = opts.players === 10;
+      initial = opts.lineup.lineup.map((p) => (ten && p.pos === 'CF' ? { ...p, pos: 'RC' } : !ten && p.pos === 'RC' ? { ...p, pos: 'CF' } : { ...p }));
       starters = initial.map((p) => ({ ...p }));
       if (!root.dataset.bound) {
         root.addEventListener('change', onChange);
