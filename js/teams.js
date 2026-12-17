@@ -105,6 +105,20 @@
   }
   for (const t of BB.presetTeams) for (const p of t.lineup) fillGrades(p, t.id);
   BB.fillGrades = fillGrades;
+  // every number only once per team: a repeated (or unknown 0) number gets the smallest free one
+  BB.freeNum = (lineup) => {
+    for (let n = 1; n <= 99; n++) if (!lineup.some((p) => p.num === n)) return n;
+    return 0;
+  };
+  BB.uniqueNums = (lineup) => {
+    const seen = new Set();
+    for (const p of lineup) {
+      if (seen.has(p.num)) p.num = BB.freeNum(lineup);
+      seen.add(p.num);
+    }
+    return lineup;
+  };
+  for (const t of BB.presetTeams) BB.uniqueNums(t.lineup);
 
   // ---- Edited rosters (team editor), saved in this browser
   const KEY = 'bb.rosters';
@@ -123,6 +137,7 @@
     for (const t of BB.presetTeams) {
       t.lineup = clone(edits[t.id] || BB.defaultRosters[t.id]);
       for (const p of t.lineup) fillGrades(p, t.id); // rosters saved before the new grades existed
+      BB.uniqueNums(t.lineup);
     }
   };
   BB.saveRoster = function (teamId, lineup) {

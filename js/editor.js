@@ -95,7 +95,20 @@
     const f = el.dataset.f;
     if (!f) return;
     const p = team().lineup[Number(el.dataset.i)];
-    if (f === 'num') p.num = Math.max(0, Math.min(99, parseInt(el.value, 10) || 0));
+    if (f === 'num') {
+      // numbers must stay different within a team
+      const v = Math.max(0, Math.min(99, parseInt(el.value, 10) || 0));
+      const other = team().lineup.find((x) => x !== p && x.num === v);
+      if (other) {
+        el.value = p.num;
+        el.setCustomValidity(t('edNumTaken', { num: v, name: other.name }));
+        el.reportValidity();
+        setTimeout(() => el.setCustomValidity(''), 2500);
+        return;
+      }
+      el.setCustomValidity('');
+      p.num = v;
+    }
     else if (f === 'name') {
       // names must stay different within a team (the season stats are kept by name)
       const v = el.value.trim();
@@ -133,7 +146,7 @@
       // a new player at the end of the bench, with a name nobody else has
       let n = 1;
       while (L.some((p) => p.name === t('edNewName', { n }))) n++;
-      L.push({ name: t('edNewName', { n }), num: 0, spd: 'C', con: 'C', pow: 'C', def: 'C', velo: 'C', ctl: 'C', bats: 'R', throws: 'R', fav: '', pitcher: false, pos: 'BN' });
+      L.push({ name: t('edNewName', { n }), num: BB.freeNum(L), spd: 'C', con: 'C', pow: 'C', def: 'C', velo: 'C', ctl: 'C', bats: 'R', throws: 'R', fav: '', pitcher: false, pos: 'BN' });
       save();
       render();
       const inp = root.querySelector('input[data-f=name][data-i="' + (L.length - 1) + '"]');
