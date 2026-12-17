@@ -318,7 +318,8 @@
     if (opt.stat) box[batter][opt.stat]++;
     if (runsCount > 0) {
       for (const m of moves) if (m.to >= 4 && !m.out) box[m.runner].r++;
-      if (opt.rbi) box[batter].rbi += runsCount;
+      if (typeof opt.rbi === 'number') box[batter].rbi += Math.max(0, Math.min(opt.rbi, runsCount));
+      else if (opt.rbi) box[batter].rbi += runsCount;
     }
   }
 
@@ -1391,7 +1392,7 @@
   function coverer(play, base) {
     const L = play.layout;
     const c = play.coverage && play.coverage.bases && play.coverage.bases[base];
-    if (c !== undefined && c !== null && c !== play.fielder) return c;
+    if (c !== undefined && c !== null && c >= 0 && c !== play.fielder) return c;
     for (const pos of COVER_POS[base] || []) {
       const i = L.findIndex((f) => f.pos === pos);
       if (i >= 0 && i !== play.fielder) return i;
@@ -1407,7 +1408,7 @@
     };
     // errors: the first one by whoever touched the ball first, a second one (a bad throw) by the fielder
     const errs = s.errors[t] - e0;
-    for (let k = 0; k < errs; k++) add(k === 0 && play.touch ? play.touch.i : play.fielder, 'e');
+    for (let k = 0; k < errs; k++) add(k === 0 && out.errBy !== undefined ? out.errBy : k === 0 && play.touch ? play.touch.i : play.fielder, 'e');
     const outs = (out.moves || []).filter((m) => m.out);
     if (!outs.length) return;
     const F = play.fielder;
@@ -1482,8 +1483,7 @@
     const dropped = !!play.dropped;
     if (play.infieldFly) {
       // the batter is out no matter what; the runners stay
-      if (dropped) addError(s);
-      s.outs++;
+      s.outs++; // a dropped infield fly: the batter is out by rule; nobody moves up, so no error
       const moves = [{ runner: play.batter, from: 0, to: 0, out: true }];
       credit(s, play.batter, moves, 0, { ab: true });
       return { moves, runs: 0, result: 'infieldFly', outsMade: 1, throwTo: null, error: dropped ? 'drop' : null };
@@ -1517,9 +1517,12 @@
       s.bases = nb;
       runs = capMercy(s, moves, runs);
       addRuns(s, runs);
-      credit(s, play.batter, moves, runs, { ab: true });
+      const fromThird = s.outs < 2 && moves.some((m) => m.from === 3 && m.to >= 4) ? 1 : 0;
+      const ofDrop = fromThird && !INFIELD.includes(play.layout[play.fielder].pos) && play.layout[play.fielder].pos !== 'C';
+      credit(s, play.batter, moves, runs, { ab: !ofDrop, rbi: fromThird });
       return { moves, runs, result: 'errDrop', outsMade: 0, throwTo: null, error: 'drop' };
     }
+    const outsBeforeCatch = s.outs;
     s.outs++;
     const moves = [{ runner: play.batter, from: 0, to: 0, out: true }];
     let runs = 0;
@@ -1560,7 +1563,7 @@
       result = outAt !== null ? 'tagOut' : runs > 0 ? 'sacFly' : 'tagAdvance';
     }
     // a sacrifice fly is not an at-bat
-    credit(s, play.batter, moves, runs, { ab: result !== 'sacFly', rbi: true });
+    credit(s, play.batter, moves, runs, { ab: !(runs > 0 && outsBeforeCatch < 2), rbi: true });
     return { moves, runs, result, outsMade, throwTo: tagging ? c.relay : null, outAt };
   }
 
@@ -1613,7 +1616,8 @@
       s.bases = nb;
       runs2 = capMercy(s, moves2, runs2);
       addRuns(s, runs2);
-      credit(s, play.batter, moves2, runs2, { ab: true });
+      const forcedHome = runs2 > 0 && outsBefore < 2 && forced.includes(4) ? 1 : 0;
+      credit(s, play.batter, moves2, runs2, { ab: true, rbi: forcedHome });
       if (uncovered) {
         s.errors[fieldTeam(s)]--; // nobody dropped anything: it was the wrong choice, not an error
         return { moves: moves2, runs: runs2, result: 'uncovered', outsMade: 0, outBase: null, throwTo: base, dp: false, error: null, overthrow: base, uncovered: base };
@@ -1650,6 +1654,20 @@
         if (bunt && base === 1) safeWhy = 'bunt';
         else if (!ballFirst) safeWhy = margin < -0.25 ? 'beatThrow' : 'close';
         else safeWhy = tagRun ? 'missedTag' : selfRun ? 'missedBag' : rng() < 0.55 ? 'dropped' : 'offBase';
+        if (ballFirst && !(bunt && base === 1)) {
+          addError(s);
+          out.errBy = recv;
+        }
+        // G1/G2: the runner simply beat a clean throw: is it a hit? (9.05)
+        if (!ballFirst && !bunt) {
+          if (base === 1) out.hit = true; // infield hit
+          else {
+            // a lead runner beat the throw: a hit only if the batter would have been safe at first too
+            const tBat = BAT_DELAY + 90 / runnerV(s, play.batter);
+            const tBall1 = play.time + throwTime(play.fieldAt || play.landing, 1, armOf(s)) + coverWait(s, play, 1);
+            out.hit = tBat < tBall1;
+          }
+        }
       }
     }
 
@@ -1691,7 +1709,7 @@
     runs = capMercy(s, moves, runs);
     addRuns(s, runs);
     let ab = true;
-    let hitCredit = false;
+    let hitCredit = !!out.hit;
     if (bunt) {
       const advanced = moves.some((m) => m.from > 0 && m.to > m.from && !m.out);
       if (result === 'safe' && base === 1) {
@@ -1703,7 +1721,7 @@
       }
     }
     credit(s, play.batter, moves, runs, { ab, h: hitCredit, rbi: !dp });
-    return { moves, runs, result, outsMade, outBase, throwTo: base, dp, selfRun, tagRun, safeWhy, margin: out.margin };
+    return { moves, runs, result, outsMade, outBase, throwTo: base, dp, selfRun, tagRun, safeWhy, margin: out.margin, errBy: out.errBy, hitCredit, error: out.errBy !== undefined ? 'mishap' : null };
   }
 
   // Young players sometimes forget to cover their base (more often on weaker teams)
@@ -1835,6 +1853,7 @@
     // a throw to a base can sail past: the runners still on base take one more
     let error = play.error || null;
     let overthrow = uncovered;
+    const runsBeforeThrowErr = runs;
     if (!uncovered && typeof c.relay === 'number' && rng() < throwErrP(s, play.fielder, play.layout, play.fieldAt || play.landing, c.relay)) {
       error = error || 'throw';
       if (play.error) addError(s); // a second error on the same play
@@ -1865,7 +1884,7 @@
     s.bases = newBases;
     runs = capMercy(s, moves, runs);
     addRuns(s, runs);
-    credit(s, play.batter, moves, runs, { ab: true, h: play.error !== 'fumble', rbi: play.error !== 'fumble', stat: play.error === 'fumble' ? null : play.bases === 2 ? 'd2' : play.bases === 3 ? 'd3' : null });
+    credit(s, play.batter, moves, runs, { ab: true, h: play.error !== 'fumble', rbi: play.error === 'fumble' ? 0 : overthrow && !uncovered ? runsBeforeThrowErr : true, stat: play.error === 'fumble' ? null : play.bases === 2 ? 'd2' : play.bases === 3 ? 'd3' : null });
     return { moves, runs, result, outsMade, hitBases: play.bases, throwTo: c.relay === undefined ? null : c.relay, attempt: !!attempt, error, overthrow, uncovered, cutHeld };
   }
 
@@ -1897,7 +1916,8 @@
     const pitcherBack = Math.max(0, dist(pp, CIRCLE) / fielderSpeed(s) - 1.0);
     const flight = 0.3 + dist(ball, CIRCLE) / 70;
     const tReturn = Math.max(pitcherBack, flight) + extra;
-    const info = { ball, tReturn, pitcher: P, cand: null };
+    // a run on the same play (the ball is still live) is an RBI for the batter, unless an error or a double play made it possible
+    const info = { ball, tReturn, pitcher: P, cand: null, batter: play.batter, rbiOk: !out.error && !out.dp && !out.overthrow && play.error !== 'fumble' };
     // the lead runner whose next base is free may try for it
     for (let b = 3; b >= 1; b--) {
       const r = s.bases[b];
@@ -1962,6 +1982,7 @@
     if (runs) {
       addRuns(s, runs);
       credit(s, c.runner, moves, runs, {});
+      if (info.rbiOk && info.batter !== undefined) s.box[batTeam(s)][info.batter].rbi += runs;
     }
     return { result, moves, runs, safeWhy };
   }

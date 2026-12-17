@@ -1090,7 +1090,12 @@
     if (crossed.length > out.runs && !capped.length) exAdd(t(play.type === 'grounder' ? 'exRunNoForce' : 'exRunNoTag'));
     for (const m of capped) exAdd(t('exRunCap', { name: lineup[m.runner].name, n: game.settings.mercy }));
     if (out.uncovered) exAdd(t('exUncovered', { base: baseName(out.uncovered) }));
+    else if (out.result === 'infieldFly') exAdd(t('exScoreIFF'));
     else if (out.error) exAdd(t('exError'));
+    // how the scorer writes it down
+    if (play.type === 'grounder' && out.result === 'safe' && out.hitCredit) exAdd(t('exScoreInfieldHit'));
+    else if (play.type === 'grounder' && ['safe', 'wrongBase', 'held'].includes(out.result) && !out.error) exAdd(t('exScoreFC'));
+    if ((out.result === 'sacFly' || (play.type === 'caught' && out.runs > 0)) && !out.error) exAdd(t('exScoreSacFly'));
     if (tip) exAdd(t('exWhy', { tip: tipText(tip) }));
   }
 
