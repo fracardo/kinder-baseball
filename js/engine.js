@@ -1029,25 +1029,39 @@
       } else {
         // a pop-up or shallow fly (#28-#30): the infielders go after it, the pitcher covers the base they leave
         const air = play.hit.type === 'pop' || play.hit.type === 'fly' || play.hit.type === 'line';
+        // ball to the pitcher or catcher: the shortstop covers second, the second baseman backs him up
+        const mid = ['P', 'C'].includes(L[play.fielder].pos);
         out.bases[1] = pickFree('1B', 'P');
-        out.bases[2] = leftSide ? pickFree('2B', 'SS') : pickFree('SS', '2B');
+        out.bases[2] = mid ? pickFree('SS', '2B') : leftSide ? pickFree('2B', 'SS') : pickFree('SS', '2B');
         out.bases[3] = air ? pickFree('3B', 'P', 'SS') : pickFree('3B', 'SS', 'P');
+      }
+      // "Ball, Base, Back-up": who has no ball and no base backs up a base, beyond it in line with the throw
+      const fPos = L[play.fielder].pos;
+      const rightBall = ['1B', '2B'].includes(fPos) || (fPos === 'P' && !leftSide);
+      const sb = idx('2B');
+      if (sb >= 0 && !used.has(sb)) {
+        used.add(sb);
+        go(sb, rightBall ? behind(1, ballAt, 20) : behind(2, ballAt, 28)); // ball to 1B or P: behind first (3-1 / 1-3); else behind second
+      }
+      const pi = idx('P');
+      if (pi >= 0 && !used.has(pi) && play.hit.type !== 'bunt') {
+        used.add(pi);
+        go(pi, behind(leftSide ? 3 : 1, ballAt, 22)); // the pitcher breaks to the side of the ball and backs up that base
       }
       // outfielders back up the bases: RF behind first, CF behind second, LF behind third
       const of = L.map((f, i) => i).filter((i) => !INFIELD.includes(L[i].pos) && L[i].pos !== 'C');
       const rf = of.find((i) => L[i].pos === 'RF');
       const lf = of.find((i) => L[i].pos === 'LF');
       const cf = of.find((i) => ['CF', 'LC', 'RC'].includes(L[i].pos) && (L[i].pos !== 'RC' || !leftSide));
-      if (rf !== undefined) go(rf, behind(1, ballAt, 45));
+      // the outfielder behind the infielder who plays the ball first goes for the ball too (in behind him);
+      // the others back up a base
+      const far = Math.hypot(ballAt.x, ballAt.y) || 1;
+      const behindFielder = { x: ballAt.x * (1 + 35 / far), y: ballAt.y * (1 + 35 / far) };
+      const charge = play.hit.type === 'bunt' ? null : ['3B', 'SS'].includes(fPos) ? 'LF' : ['1B', '2B'].includes(fPos) ? 'RF' : null;
+      if (rf !== undefined) go(rf, charge === 'RF' ? behindFielder : behind(1, ballAt, 45));
       if (s.bases[1] === null && s.bases[2] === null && s.bases[3] === null && play.hit.type !== 'bunt') go(idx('C'), behind(1, { x: -60, y: 60 }, 30));
-      if (cf !== undefined) {
-        const far = Math.hypot(ballAt.x, ballAt.y);
-        if (far > 140) {
-          // ball behind the infield: CF backs up the infielder who has it
-          go(cf, { x: ballAt.x * (1 + 35 / far), y: ballAt.y * (1 + 35 / far) });
-        } else go(cf, { x: 0, y: B[2].y + 50 }); // behind second, from the outfield side
-      }
-      if (lf !== undefined) go(lf, behind(3, ballAt, 45));
+      if (cf !== undefined) go(cf, behind(2, ballAt, 40)); // behind second, in line with the throw
+      if (lf !== undefined) go(lf, charge === 'LF' ? behindFielder : behind(3, ballAt, 45));
     } else {
       // Outfield ball, following the "30 fundamental situations" sheet
       const t = target || 2;
@@ -1090,14 +1104,14 @@
         const tb = B[t];
         const from = ballAt;
         const relaySpot = dist(from, RUBBER) > 125 ? edgeSpot(tb, from) : null;
-        const relay = relaySpot ? (a > 0 ? pickFree('2B', 'SS') : pickFree('SS', '2B')) : -1;
+        const relay = relaySpot ? (zone === 'R' ? pickFree('2B', 'SS') : pickFree('SS', '2B')) : -1;
         let homeCut = -1;
         if (relay >= 0) {
           out.cut = relay;
           // a throw home still gets the sheet's cut-off man in front of the plate (#7-#12, #25-#27)
           // with the relay man out, 1B is the cut-off man in front of the plate (like #17-#19), 3B stays at third
           if (t === 4) homeCut = pickFree('1B');
-        } else if (t === 2) out.cut = zone === 'R' || (zone === 'C' && a > 0) ? pickFree('2B', 'SS') : pickFree('SS', '2B');
+        } else if (t === 2) out.cut = zone === 'R' ? pickFree('2B', 'SS') : pickFree('SS', '2B'); // ball to CF: the shortstop goes out
         else if (t === 3) out.cut = pickFree('SS', '2B');
         else out.cut = zone === 'L' ? pickFree('3B', 'SS') : pickFree('1B', 'SS');
         out.bases[3] = pickFree('3B', 'SS');

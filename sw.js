@@ -1,5 +1,5 @@
 // Offline support: keep every file of the game on the phone. Raise VERSION after each update.
-const VERSION = 'kb-3';
+const VERSION = 'kb-4';
 const FILES = ['./', './index.html', './style.css', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
   './js/i18n.js', './js/teams.js', './js/engine.js', './js/sound.js', './js/render.js', './js/editor.js',
   './js/lineup.js', './js/season.js', './js/seasonui.js', './js/main.js'];
