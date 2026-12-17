@@ -388,11 +388,26 @@
   }
   // U10: at most 65 pitches. When the limit is reached the pitcher swaps positions with a teammate
   // who has not pitched yet (between batters).
-  function checkPitchLimit(s) {
+  // who may take over: fielders who have not pitched in this game (pass a lineup index as pick to choose)
+  function pitchLimitOptions(s) {
+    const t = fieldTeam(s);
+    const i = pitcherIdx(s);
+    if (i < 0 || !s.pstats[t][i] || s.pstats[t][i].pc < s.pitchLimit) return null;
+    return s.teams[t].lineup.map((p, k) => k).filter((k) => k !== i && !s.pstats[t][k] && !['P', 'DH', 'BN'].includes(s.teams[t].lineup[k].pos));
+  }
+  function checkPitchLimit(s, pick) {
     const t = fieldTeam(s);
     const i = pitcherIdx(s);
     if (i < 0 || !s.pstats[t][i] || s.pstats[t][i].pc < s.pitchLimit) return null;
     const L = s.teams[t].lineup;
+    if (pick !== undefined && pick >= 0 && L[pick] && !s.pstats[t][pick]) {
+      const old = L[i];
+      const neu = L[pick];
+      const pos = neu.pos;
+      neu.pos = 'P';
+      old.pos = pos;
+      return { old, neu, pos, pc: s.pstats[t][i].pc };
+    }
     const order = ['SS', '2B', '3B', '1B', 'CF', 'LF', 'RF', 'LC', 'RC', 'C'];
     let best = -1;
     // first choice: a teammate marked as pitcher who has not pitched yet
@@ -2056,6 +2071,7 @@
     validTags,
     pitcherIdx,
     checkPitchLimit,
+    pitchLimitOptions,
     circleInfo,
     resolveCircle,
     computerCircleGo,

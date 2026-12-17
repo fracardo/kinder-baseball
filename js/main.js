@@ -415,7 +415,24 @@
     while (!s.over) {
       if (!(await guard(my))) return;
       // U10 pitch limit: a new pitcher between batters
-      const change = E.checkPitchLimit(s);
+      let pick;
+      const pOpts = s.human === E.fieldTeam(s) ? E.pitchLimitOptions(s) : null;
+      if (pOpts && pOpts.length) {
+        // your pitcher has reached the limit: you choose who pitches now
+        const L = s.teams[s.human].lineup;
+        const cur = L.find((p) => p.pos === 'P');
+        R.banner(t('pitchChange'), '#ffd166', 1600);
+        message(t('pitchPickPrompt', { old: cur ? cur.name : '', n: s.pitchLimit }));
+        const sorted = pOpts.slice().sort((a, b) => (L[b].pitcher ? 1 : 0) - (L[a].pitcher ? 1 : 0));
+        pick = await decide(
+          sorted.slice(0, 9).map((k) => ({
+            label: (L[k].pitcher ? '★ ' : '') + '#' + L[k].num + ' ' + L[k].name + ' (' + L[k].pos + ') · ' + t('pitchGrades', { hand: E.side(L[k], 'throws'), velo: E.grade(L[k], 'velo'), ctl: E.grade(L[k], 'ctl') }),
+            value: k,
+          }))
+        );
+        if (pick === null || !(await guard(my))) return;
+      }
+      const change = E.checkPitchLimit(s, pick);
       if (change) {
         updateBoard();
         R.banner(t('pitchChange'), '#ffd166', 1600);
