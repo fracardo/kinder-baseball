@@ -261,6 +261,169 @@
     g.globalAlpha = 1;
   }
 
+  // A small ballplayer: cap (or helmet), jersey with number, glove (or bat), legs that move while running.
+  // o = the object on the field (x, y in feet), the rest describes how he looks.
+  function drawPlayer(o, look) {
+    const q = px(o);
+    const now = performance.now();
+    // running? (moved since the last frame) -> legs swing, facing the way he runs
+    const mdx = o._lx === undefined ? 0 : q.x - o._lx;
+    const mdy = o._ly === undefined ? 0 : q.y - o._ly;
+    const moving = Math.hypot(mdx, mdy) > 0.15;
+    o._lx = q.x;
+    o._ly = q.y;
+    if (moving) o._face = mdx < -0.05 ? -1 : mdx > 0.05 ? 1 : o._face || 1;
+    const face = o._face || (q.x > HOME.x ? -1 : 1);
+    const k = look.big ? 1.25 : 1;
+    const step = moving ? Math.sin(now / 55) * 3.2 * k : 0;
+    g.save();
+    g.globalAlpha = look.alpha === undefined ? 1 : look.alpha;
+    g.translate(q.x, q.y);
+    g.scale(k, k);
+    // "you": a golden ring on the ground and a tag above the head
+    if (look.me) {
+      g.beginPath();
+      g.ellipse(0, 3, 13, 6, 0, 0, Math.PI * 2);
+      g.strokeStyle = '#ffd166';
+      g.lineWidth = 2.5;
+      g.stroke();
+    }
+    // shadow
+    g.beginPath();
+    g.ellipse(0, 3, 8, 3.2, 0, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fill();
+    // legs (white baseball pants, dark socks)
+    g.lineCap = 'round';
+    g.lineWidth = 3.4;
+    g.strokeStyle = '#eef0f2';
+    g.beginPath();
+    g.moveTo(-2.5, -7);
+    g.lineTo(-2.5 + step * 0.6, 2);
+    g.moveTo(2.5, -7);
+    g.lineTo(2.5 - step * 0.6, 2);
+    g.stroke();
+    g.strokeStyle = look.accent || '#222';
+    g.lineWidth = 3.4;
+    g.beginPath();
+    g.moveTo(-2.5 + step * 0.6, 0);
+    g.lineTo(-2.5 + step * 0.6, 2.5);
+    g.moveTo(2.5 - step * 0.6, 0);
+    g.lineTo(2.5 - step * 0.6, 2.5);
+    g.stroke();
+    // arms
+    const swing = moving ? -step * 0.8 : 0;
+    g.strokeStyle = '#e9b58f';
+    g.lineWidth = 2.6;
+    g.beginPath();
+    g.moveTo(-5.5, -16);
+    g.lineTo(-7.5 + swing, -9);
+    g.moveTo(5.5, -16);
+    g.lineTo(7.5 - swing, -9);
+    g.stroke();
+    // jersey
+    g.fillStyle = look.color;
+    g.strokeStyle = look.accent || '#fff';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    if (g.roundRect) g.roundRect(-6, -19, 12, 13, 3);
+    else g.rect(-6, -19, 12, 13);
+    g.fill();
+    g.stroke();
+    // number on the jersey
+    if (look.num !== undefined && look.num !== null && look.num !== '') {
+      g.fillStyle = look.ink || '#fff';
+      g.font = 'bold 7.5px system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(String(look.num), 0, -12.3);
+    }
+    // glove (fielders) on the side he faces, or the bat (batter, over the shoulder)
+    if (look.glove) {
+      g.fillStyle = '#8a5a2b';
+      g.beginPath();
+      g.arc(face * (8 - swing * face * 0.3), -9.5, 2.8, 0, Math.PI * 2);
+      g.fill();
+    }
+    if (look.bat) {
+      const side = look.bat; // -1: right-handed batter (stands on the third-base side), 1: lefty
+      g.strokeStyle = '#c8954f';
+      g.lineWidth = 2.4;
+      g.beginPath();
+      g.moveTo(-side * 5, -14);
+      g.lineTo(-side * 12, -27);
+      g.stroke();
+    }
+    // head
+    g.fillStyle = '#f0c29b';
+    g.beginPath();
+    g.arc(0, -23, 4.3, 0, Math.PI * 2);
+    g.fill();
+    // cap with a brim, or a batting helmet
+    g.fillStyle = look.helmet ? shade(look.color, -0.25) : look.color;
+    g.beginPath();
+    g.arc(0, -24.2, 4.6, Math.PI, 0);
+    g.fill();
+    if (look.helmet) {
+      g.beginPath();
+      g.arc(0, -23.5, 4.9, Math.PI * 0.95, Math.PI * 1.25);
+      g.lineTo(0, -23.5);
+      g.fill();
+    } else {
+      g.fillRect(face > 0 ? 1 : -6.5, -24.6, 5.5, 1.8);
+    }
+    // the position under his feet (fielders), so kids learn the names
+    if (look.tag) {
+      g.font = 'bold 8px system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.lineWidth = 2.5;
+      g.strokeStyle = 'rgba(0,0,0,0.6)';
+      g.strokeText(look.tag, 0, 9);
+      g.fillStyle = '#fff';
+      g.fillText(look.tag, 0, 9);
+    }
+    if (look.me) {
+      g.font = '900 9px system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#ffd166';
+      g.strokeStyle = 'rgba(0,0,0,0.7)';
+      g.lineWidth = 3;
+      const lbl = BB.i18n ? BB.i18n.t('meTag') : 'DU';
+      g.strokeText(lbl, 0, -34);
+      g.fillText(lbl, 0, -34);
+    }
+    g.restore();
+  }
+  // a colour a bit darker (amt < 0) or lighter
+  function shade(hex, amt) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+    if (!m) return hex;
+    const n = parseInt(m[1], 16);
+    const f = (c) => Math.max(0, Math.min(255, Math.round(c + (amt < 0 ? c : 255 - c) * amt)));
+    return '#' + [f(n >> 16), f((n >> 8) & 255), f(n & 255)].map((c) => c.toString(16).padStart(2, '0')).join('');
+  }
+
+  // mode "one fielder": where the ball is going (shown while you choose your job)
+  function drawHint(now) {
+    const q = px(view.hint);
+    const r = 10 + Math.sin(now / 160) * 2.5;
+    g.save();
+    g.strokeStyle = '#ffd166';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.arc(q.x, q.y, r, 0, Math.PI * 2);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(q.x - 6, q.y - 6);
+    g.lineTo(q.x + 6, q.y + 6);
+    g.moveTo(q.x + 6, q.y - 6);
+    g.lineTo(q.x - 6, q.y + 6);
+    g.stroke();
+    g.restore();
+  }
+
   function drawBall() {
     const bl = view.ball;
     if (!bl.visible) return;
@@ -313,14 +476,42 @@
   function frame(now) {
     stepTweens(now);
     drawField();
-    for (const f of view.fielders) drawPerson(f, view.fieldColor, f.pos, 1, 12, view.fieldAccent, view.fieldInk);
+    // draw from the back (outfield) to the front (home plate), so nearer players stand in front
+    const all = [];
+    for (const f of view.fielders) all.push({ o: f, kind: 'f' });
     for (const r of view.runners.values()) {
       if (r.base !== undefined) Object.assign(r, pathPoint(r.base, r.d));
-      drawPerson(r, r.color, r.label, r.alpha, 11, view.batAccent, view.batInk);
+      all.push({ o: r, kind: 'r' });
     }
+    all.sort((a, b) => b.o.y - a.o.y);
+    for (const it of all) {
+      const o = it.o;
+      if (it.kind === 'f') {
+        const pl = fielderPlayer(o.pos);
+        drawPlayer(o, { color: view.fieldColor, accent: view.fieldAccent, ink: view.fieldInk, num: pl ? pl.num : '', tag: o.pos, glove: true, me: isMe(view.ft, pl), big: isMe(view.ft, pl) });
+      } else {
+        const pl = o.idx !== undefined && view.state ? view.state.teams[view.bt].lineup[o.idx] : null;
+        const batting = o.base === undefined && Math.abs(o.y - 3) < 0.01;
+        drawPlayer(o, { color: o.color, accent: view.batAccent, ink: view.batInk, num: o.label, alpha: o.alpha, helmet: true, bat: batting ? (view.batSide > 0 ? 1 : -1) : 0, me: isMe(view.bt, pl), big: isMe(view.bt, pl) });
+      }
+    }
+    if (view.hint) drawHint(now);
     drawBall();
     drawBanner(now);
     requestAnimationFrame(frame);
+  }
+
+  // which player of the fielding team stands at this position
+  function fielderPlayer(pos) {
+    const st = view.state;
+    if (!st) return null;
+    const L = st.teams[view.ft].lineup;
+    return L.find((p) => p.pos === pos) || (pos === 'RC' ? L.find((p) => p.pos === 'CF') : null) || null;
+  }
+  // the player you play yourself (mode "one fielder")
+  function isMe(team, pl) {
+    const me = view.state && view.state.me;
+    return !!(me && pl && team === me.team && pl.name === me.name);
   }
 
   // A point d feet along the base path, starting at base b
@@ -402,6 +593,9 @@
     setupHalf(state) {
       const ft = E().fieldTeam(state);
       const bt = E().batTeam(state);
+      view.state = state;
+      view.ft = ft;
+      view.bt = bt;
       view.fieldColor = state.teams[ft].color;
       view.batColor = state.teams[bt].color;
       view.fs = E().fielderSpeed(state);
@@ -448,7 +642,7 @@
         const p = E().BASE_XY[b];
         const sp = view.runners.get(key) || { color: view.batColor };
         const pl = state.teams[bt].lineup[idx];
-        Object.assign(sp, { x: p.x, y: p.y, alpha: 1, label: String(pl.num), speed: E().runnerV(state, idx) });
+        Object.assign(sp, { x: p.x, y: p.y, alpha: 1, idx, label: String(pl.num), speed: E().runnerV(state, idx) });
         delete sp.base;
         view.runners.set(key, sp);
       }
@@ -461,7 +655,7 @@
       for (const k of [...view.runners.keys()]) if (k.endsWith('-bat')) view.runners.delete(k);
       const sx = E().batSide(state, b.player) === 'L' ? 9 : -9; // lefties stand in the box on the first-base side
       view.batSide = sx;
-      view.runners.set(runnerKey(bt, b.idx, true), { x: sx, y: 3, alpha: 1, label: String(b.player.num), color: view.batColor, speed: E().runnerV(state, b.idx) });
+      view.runners.set(runnerKey(bt, b.idx, true), { x: sx, y: 3, alpha: 1, idx: b.idx, label: String(b.player.num), color: view.batColor, speed: E().runnerV(state, b.idx) });
     },
     // Before a play: every runner (and the batter) starts measuring from its base
     startPlay(state) {
@@ -761,6 +955,9 @@
     },
     fielderPos(i) {
       return view.fielders[i] && view.fielders[i].pos;
+    },
+    setHint(p) {
+      view.hint = p ? { x: p.x, y: p.y } : null;
     },
   };
 

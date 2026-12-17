@@ -82,6 +82,8 @@
         setup.difficulty = opts[(opts.indexOf(setup.difficulty) + d + 3) % 3];
       },
     },
+    // defense: you decide for the whole team, or you play one fielder (and the computer the others)
+    { key: 'defMode', value: () => (setup.defMode === 'one' ? t('defOne') : t('defTeam')), change: () => (setup.defMode = setup.defMode === 'one' ? 'team' : 'one') },
   ];
   let setupRow = 0;
 
@@ -298,10 +300,17 @@
 
   let seasonGame = null; // index of the season game being played, or null
   // ---------- Lineup screen: pick starters, batting order, positions and the starting pitcher
+  const lastMe = {}; // the player you chose last time, per team
+  // mode "one fielder": remember who you are in this game
+  function setMe(g, mine) {
+    g.me = setup.defMode === 'one' && mine.me ? { team: g.human, name: mine.me } : null;
+    if (g.me) lastMe[mine.id] = mine.me;
+    g.meStats = { ok: 0, total: 0 };
+  }
   let lastPick = null; // the last lineup chosen for a quick game (same team and size: start from it)
   function chooseLineup(team, def, players, opts) {
     show('lineup');
-    BB.Lineup.open($('lineup'), { team, lineup: def, players, ...opts });
+    BB.Lineup.open($('lineup'), { team, lineup: def, players, mePick: setup.defMode === 'one', meName: lastMe[team.id], ...opts });
   }
   function startGame() {
     seasonGame = null;
@@ -336,6 +345,7 @@
       coachPitch: setup.coachPitch,
       gameMercy: setup.gameMercy,
     });
+    setMe(game, mine);
     runGame();
   }
   function runGame() {
@@ -371,6 +381,7 @@
       onBack: openSeason,
       onDone: (mine) => {
         game = BB.Season.newGameFor(se, g, home ? 1 : 0, mine);
+        setMe(game, mine);
         seasonGame = gi;
         runGame();
       },
@@ -382,6 +393,17 @@
     return my === token;
   }
 
+  // mode "one fielder": your position while your team is in the field (null otherwise)
+  function mePos(s) {
+    if (!s.me || s.me.team !== E.fieldTeam(s)) return null;
+    const p = s.teams[s.me.team].lineup.find((x) => x.name === s.me.name);
+    return p && !['DH', 'BN'].includes(p.pos) ? p.pos : null;
+  }
+  function meCount(ok) {
+    if (!game || !game.meStats) return;
+    game.meStats.total++;
+    if (ok) game.meStats.ok++;
+  }
   function playerAt(s, pos) {
     const lineup = s.teams[E.fieldTeam(s)].lineup;
     let p = lineup.find((x) => x.pos === pos);
@@ -446,6 +468,7 @@
       const bt = E.batTeam(s);
       const humanBats = s.human === bt;
       const humanFields = s.human === E.fieldTeam(s);
+      const iPitch = humanFields && (!s.me || mePos(s) === 'P');
       curEx = [];
 
       let approach;
@@ -458,15 +481,15 @@
           { label: t('buntHit'), value: 'bunt' },
         ]);
         if (approach === null) return;
-      } else if (!humanFields || E.isCoachPitch(s)) {
-        message(humanFields ? t('youField') + ' ' + t('cpuThinks') : t('cpuThinks'));
+      } else if (!iPitch || E.isCoachPitch(s)) {
+        message(humanFields ? (iPitch ? t('youField') + ' ' : '') + t('cpuThinks') : t('cpuThinks'));
         await R.wait(750);
         approach = E.computerApproach(s, rng);
       } else approach = E.computerApproach(s, rng);
       // the pitcher's choice: you choose when you are in the field (not during coach pitch)
       let plan;
       let pitchTip = '';
-      if (humanFields && !E.isCoachPitch(s)) {
+      if (iPitch && !E.isCoachPitch(s)) {
         const hp = E.currentBatter(s).player;
         message(t('youPitch', { name: hp.name, con: E.grade(hp, 'con'), pow: E.grade(hp, 'pow'), b: s.balls, st: s.strikes }));
         plan = await askChoice([
@@ -598,14 +621,114 @@
     return safe >= 0.65 ? t('chanceGood') : safe >= 0.4 ? t('chance5050') : t('chanceRisky');
   }
 
+  // Mode "one fielder": what is your job on this ball? Returns your pick, where you run and the explanation.
+  function roleLabel(v) {
+    if (v.startsWith('cover')) return t('roleCover', { base: baseName(Number(v.slice(5))) });
+    return t({ field: 'roleField', cut: 'roleCut', backup: 'roleBackup', stay: 'roleStay' }[v]);
+  }
+  async function askRole(s, play, res, mi, myPos) {
+    const cov = play.coverage || { bases: {}, moves: [] };
+    const f = play.layout[mi];
+    let correct = 'stay';
+    if (play.fielder === mi || (play.touch && play.touch.i === mi)) correct = 'field';
+    else {
+      for (let b = 1; b <= 4; b++) if (cov.bases[b] === mi) correct = 'cover' + b;
+      if (correct === 'stay' && cov.cut === mi) correct = 'cut';
+      if (correct === 'stay' && cov.moves.some((m) => m.fielder === mi && Math.hypot(m.x - f.x, m.y - f.y) > 15)) correct = 'backup';
+    }
+    const ball = play.fieldAt || play.landing;
+    const ang = res.hit.angle || 0;
+    const dir = ang < -15 ? 'L' : ang > 15 ? 'R' : 'C';
+    const me = s.teams[s.me.team].lineup.find((x) => x.name === s.me.name);
+    R.setHint(ball);
+    message(t('meJob', { pos: myPos, num: me.num, name: me.name, type: t('exType_' + res.hit.type), dir: t('exDir_' + dir) }), t('meJobHint'));
+    const opts = ['field', 'cover1', 'cover2', 'cover3', 'cover4', 'cut', 'backup', 'stay'].map((v) => ({ label: roleLabel(v), value: v }));
+    const pick = await decide(opts);
+    R.setHint(null);
+    if (pick === null) return null;
+    const ok = pick === correct;
+    meCount(ok);
+    const kind = correct.startsWith('cover') ? 'cover' : correct;
+    const base = correct.startsWith('cover') ? baseName(Number(correct.slice(5))) : '';
+    const ex = [];
+    if (ok) ex.push(t('exRoleGood', { role: roleLabel(correct) }), t('exRoleWhy_' + kind, { base }));
+    else {
+      ex.push(t('exRoleBad', { pick: roleLabel(pick), role: roleLabel(correct) }), t('exRoleWhy_' + kind, { base }));
+      if (kind === 'cover') ex.push(t('exRoleMissCover', { base }));
+      if (kind === 'cut') ex.push(t('exRoleMissCut'));
+    }
+    if (ok) return { pick, ex, move: null, redo: false };
+    // where you run instead
+    let to = { x: f.x, y: f.y };
+    const toward = (p, keep) => {
+      const d = Math.hypot(p.x - f.x, p.y - f.y);
+      const k = d > keep ? (d - keep) / d : 0;
+      return { x: f.x + (p.x - f.x) * k, y: f.y + (p.y - f.y) * k };
+    };
+    if (pick === 'field') to = toward(ball, 6);
+    else if (pick.startsWith('cover')) to = { ...E.BASE_XY[Number(pick.slice(5))] };
+    else if (pick === 'cut') to = cov.cutSpot ? { ...cov.cutSpot } : { x: (ball.x + E.BASE_XY[2].x) / 2, y: (ball.y + E.BASE_XY[2].y) / 2 };
+    else if (pick === 'backup') {
+      const d = Math.hypot(ball.x - f.x, ball.y - f.y);
+      to = toward(ball, Math.max(0, d - 15));
+    }
+    return { pick, ex, move: to, redo: correct === 'field' };
+  }
+  // your wrong job: your real job stays empty, and you run where you chose
+  function applyMe(play, mi) {
+    const cov = play.coverage;
+    if (!cov || !play.meOverride) return;
+    const pick = play.mePick;
+    for (let b = 1; b <= 4; b++) if (cov.bases[b] === mi && pick !== 'cover' + b) E.leaveJob(play, b);
+    if (cov.cut === mi && pick !== 'cut') E.leaveJob(play, 'cut');
+    cov.moves = cov.moves.filter((m) => m.fielder !== mi);
+    cov.moves.push({ fielder: mi, x: play.meOverride.x, y: play.meOverride.y });
+  }
+  // a throw comes to the base you cover: step on it or tag the runner?
+  async function askReceive(base, forced) {
+    message(t('receiveAsk', { base: baseName(base) }));
+    const v = await decide([
+      { label: t('recvBase'), value: 'base' },
+      { label: t('recvTag'), value: 'tag' },
+    ]);
+    if (v === null) return null;
+    const best = forced ? 'base' : 'tag';
+    meCount(v === best);
+    exAdd(t('exRecvYou', { pick: t(v === 'base' ? 'recvBase' : 'recvTag') }), v === best ? t('exGood') : t(forced ? 'exRecvBad_force' : 'exRecvBad_tag'));
+    return v;
+  }
+
   async function ballInPlay(s, res, bt, humanFields, my) {
     if (res.hit.type === 'bunt') Snd.mitt();
     else Snd.crack();
     const forcedBefore = E.forcedBases(s);
     const basesBefore = s.bases.slice();
-    const play = E.ballInPlay(s, res.hit, rng);
+    const myPos = humanFields ? mePos(s) : null;
+    let play = E.ballInPlay(s, res.hit, rng, myPos ? { protect: myPos } : undefined);
     const humanBats = s.human === bt;
     const lineup = s.teams[bt].lineup;
+    // Mode "one fielder": first you choose your own job on this ball (the game waits)
+    let mi = -1;
+    const roleEx = [];
+    if (myPos && ['grounder', 'hit', 'caught'].includes(play.type)) {
+      mi = play.layout.findIndex((f) => f.pos === myPos);
+      if (mi >= 0) {
+        const r = await askRole(s, play, res, mi, myPos);
+        if (r === null || my !== token) return;
+        if (r.redo) {
+          // you did not go for the ball: a teammate has to get it (farther away, more time)
+          const home = play.layout[mi];
+          play = E.ballInPlay(s, res.hit, rng, { absent: myPos, protect: myPos });
+          play.layout[mi] = home;
+        }
+        play.meOverride = r.move;
+        play.mePick = r.pick;
+        applyMe(play, mi);
+        roleEx.push(...r.ex);
+        if (r.redo) roleEx.push(t('exRoleMissField'));
+      }
+    }
+    const humanBall = humanFields && (!myPos || (mi >= 0 && play.fielder === mi));
     {
       const dir = (res.hit.angle || 0) < -15 ? 'L' : (res.hit.angle || 0) > 15 ? 'R' : 'C';
       const who = play.fielder >= 0 && play.type !== 'hr' ? playerAt(s, play.layout[play.fielder].pos) : '';
@@ -627,6 +750,7 @@
         exAdd(names.length ? t(names.length === 1 ? 'exForced1' : 'exForced', { names: joinNames(names) }) : t('exForcedBatterOnly'));
       }
     }
+    for (const x of roleEx) exAdd(x);
     message(res.hit.type === 'bunt' ? t('bunted') : t('inPlay'));
 
     // Everyone moves at once: ball to the fielder, infielders to their bases, runners start running
@@ -720,7 +844,7 @@
         label: o === 'hold' ? t('holdBall') : typeof o === 'string' && o[0] === 't' ? tagLabel(Number(o.slice(1))) : typeof o === 'string' && o[0] === 's' ? t('stepOn', { base: baseName(Number(o.slice(1))) }) : t('throwTo', { base: baseName(o) }),
         value: o,
       }));
-      if (humanFields) {
+      if (humanBall) {
         choices.throwTo = await decide(opts);
         if (choices.throwTo === null || my !== token) return;
         if (choices.throwTo !== d.best && choices.throwTo !== play.forgot) {
@@ -731,10 +855,16 @@
       } else {
         await R.wait(600);
         choices.throwTo = E.computerPick(s, d, rng);
+        // the throw comes to you at your base
+        if (mi >= 0 && typeof choices.throwTo === 'number' && play.coverage && play.coverage.bases[choices.throwTo] === mi) {
+          const v = await askReceive(choices.throwTo, d.forced.includes(choices.throwTo));
+          if (v === null || my !== token) return;
+          choices.receive = v;
+        }
       }
       // a lead out at another base with fewer than 2 outs: ask about the relay to first for the double play
       const dpPossible = choices.throwTo !== 'hold' && baseOf(choices.throwTo) !== 1 && s.outs < 2 && play.hit.type !== 'bunt' && !play.forgot;
-      if (dpPossible && humanFields) {
+      if (dpPossible && (humanBall || choices.receive !== undefined)) {
         message(t('dpAsk'));
         const goDp = await decide([
           { label: t('dpYes'), value: true },
@@ -745,7 +875,7 @@
         if (!goDp && !tip) tip = t('tipDp');
       }
       const lab = (o) => (opts.find((x) => x.value === o) || { label: String(o) }).label;
-      exAdd(t(humanFields ? 'exChoiceYou' : 'exChoiceCpu', { choice: lab(choices.throwTo) }));
+      exAdd(t(humanBall ? 'exChoiceYou' : 'exChoiceCpu', { choice: lab(choices.throwTo) }));
       if (choices.throwTo === d.best || choices.throwTo === play.forgot) exAdd(t('exGood'));
       else {
         const why = tip || (choices.throwTo === 'hold' ? t('tipHoldBad') : baseOf(choices.throwTo) === baseOf(d.best) ? t(play.selfFaster ? 'tipSelfFaster' : 'tipThrowFaster') : infieldTip(d, baseOf(choices.throwTo)));
@@ -823,7 +953,7 @@
         await R.runnersTo(bt, going.map((g) => ({ runner: g.runner, d: 20 })), 300);
         const opts = play.relay.options.filter((o) => o === 'cut' || going.some((g) => g.to === o));
         const best = going[0].pOut >= 0.4 || !opts.includes('cut') ? going[0].to : 'cut';
-        if (humanFields) {
+        if (humanBall) {
           message(t('tagThrow'));
           choices.relay = await decide(opts.map((o) => ({ label: relayLabel(o), value: o })));
           if (choices.relay === null || my !== token) return;
@@ -833,7 +963,7 @@
           choices.relay = E.computerPick(s, { options: opts, best }, rng);
         }
       } else if (humanBats || humanFields) message(t('runnerStays'));
-    } else if (play.type === 'hit' && humanFields) {
+    } else if (play.type === 'hit' && humanBall) {
       // You have the ball: choose where it goes. The computer runner reads your throw.
       message(t('hitField', { pos: playerAt(s, R.fielderPos(play.fielder)) }));
       choices.relay = await decide(relayOpts());
@@ -856,9 +986,9 @@
         choices.send = E.computerSend(s, sd, rng);
       }
       if (choices.send) {
-        message(t(humanFields ? 'runnerGoing' : 'runnerRuns', { base: baseName(sd.to) }));
+        message(t(humanBall ? 'runnerGoing' : 'runnerRuns', { base: baseName(sd.to) }));
         await runnerTakesOff();
-        if (humanFields) {
+        if (humanBall) {
           choices.relay = await decide(relayOpts());
           if (choices.relay === null || my !== token) return;
           if (choices.relay !== play.relay.best) tip = play.relay.best === 'cut' ? t('tipCutoff') : t('tipThrowAhead');
@@ -878,7 +1008,17 @@
     if ((play.type === 'hit' || play.type === 'caught') && choices.relay !== undefined && choices.relay !== 'cut' && choices.relay !== play.target) {
       play.coverage = E.coverage(s, play, choices.relay);
       E.applyForgot(play);
+      if (mi >= 0) applyMe(play, mi);
       R.applyCoverage(play.coverage, { react: 0, min: 200 });
+    }
+    // the throw comes to you at your base
+    if (mi >= 0 && !humanBall && typeof choices.relay === 'number' && play.coverage && play.coverage.bases[choices.relay] === mi) {
+      const coming = (sd && choices.send && sd.to === choices.relay) || (play.type === 'caught' && choices.tags && E.validTags(s, play, choices.tags).some((g) => g.to === choices.relay));
+      if (coming) {
+        const v = await askReceive(choices.relay, false);
+        if (v === null || my !== token) return;
+        choices.receive = v;
+      }
     }
 
     if (sd && choices.send !== undefined) {
@@ -888,9 +1028,9 @@
     if (play.type === 'caught' && play.tags && choices.tags) {
       for (const g of E.validTags(s, play, choices.tags)) exAdd(t('exTagGo', { name: lineup[g.runner].name, base: baseName(g.to), pct: Math.round(g.pOut * 100) }));
     }
-    if (choices.relay !== undefined && (humanFields || choices.send) && play.relay) {
+    if (choices.relay !== undefined && (humanBall || choices.send) && play.relay) {
       const best = play.type === 'caught' && choices.tags && choices.tags.length ? null : play.relay.best;
-      exAdd(t(humanFields ? 'exChoiceYou' : 'exChoiceCpu', { choice: relayLabel(choices.relay) }));
+      exAdd(t(humanBall ? 'exChoiceYou' : 'exChoiceCpu', { choice: relayLabel(choices.relay) }));
       if (best !== null && best !== undefined) {
         if (choices.relay === best) exAdd(t('exGood'));
         else exAdd(t('exBest', { best: relayLabel(best) }), tip ? t('exWhy', { tip: tipText(tip) }) : '');
@@ -1032,11 +1172,11 @@
     if (out.result === 'held') text = t('heldText', { base: baseName(play.forgot || 1) });
     if (out.uncovered) {
       text = (out.result === 'uncovered' ? '' : text + ' ') + t('uncoveredText', { base: baseName(out.uncovered) });
-      if (humanFields) tip = t('tipUncovered');
+      if (humanBall) tip = t('tipUncovered');
     } else if (out.overthrow && play.type === 'hit') text += ' ' + t('errOverthrowText');
     if (out.cutHeld) {
       text += ' ' + t('cutHeldText', { base: baseName(out.cutHeld) });
-      if (humanFields && !tip) tip = t('tipUncovered');
+      if (humanBall && !tip) tip = t('tipUncovered');
     }
     // a hit: say what really happened to every runner (extra bases, outs, inside-the-park home run)
     if (play.type === 'hit' && out.result !== 'errFumble') {
@@ -1065,7 +1205,7 @@
     else if (s.human !== null) Snd.groan();
     await R.wait(out.result === 'hr' ? 1800 : 1300);
     if (my !== token) return;
-    await circlePhase(s, play, out, bt, humanFields, humanBats, lineup, my);
+    await circlePhase(s, play, out, bt, humanBall, humanBats, lineup, my);
   }
 
   const tipText = (x) => String(x).replace(/^(Tipp|Tip):\s*/, '');
@@ -1213,6 +1353,16 @@
     $('over-score').textContent = s.teams[0].name + ' ' + E.totalRuns(s, 0) + ' : ' + E.totalRuns(s, 1) + ' ' + s.teams[1].name;
     $('over-linescore').innerHTML = $('linescore').innerHTML;
     $('over-extra').textContent = s.endReason === 'mercyGame' ? t('gmText', { n: s.settings.gameMercy }) + '  ' : '';
+    if (s.me && s.meStats) {
+      const L = s.teams[s.me.team].lineup;
+      let k = L.findIndex((p) => p.name === s.me.name);
+      let f = k >= 0 ? s.fstats[s.me.team][k] : null;
+      if (!f) {
+        const sub = (s.subbed[s.me.team] || []).find((x) => x.player.name === s.me.name);
+        f = sub ? sub.f : null;
+      }
+      $('over-extra').textContent += t('meSummary', { name: s.me.name, ok: s.meStats.ok, total: s.meStats.total, po: f ? f.po : 0, a: f ? f.a : 0, e: f ? f.e : 0 }) + '  ';
+    }
     $('again-label').dataset.t = seasonGame === null ? 'playAgain' : 'toSeason';
     if (seasonGame !== null) {
       BB.SeasonUI.recordPlayed(seasonGame, s);

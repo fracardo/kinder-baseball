@@ -16,6 +16,12 @@
   let dh = null; // { for: name of the fielder the DH bats for, name: the DH (a bench player) }
   let picked = null; // click mode: { kind: 'order'|'field'|'bench', name }
   let note = ''; // what just happened (shown under the field)
+  let meName = null; // mode "one fielder": the player you play
+  const meOk = () => {
+    if (!o || !o.mePick) return null;
+    if (!starters.some((p) => p.name === meName)) meName = (starters.find((p) => p.pos === 'SS') || starters[0]).name;
+    return meName;
+  };
 
   const grades = (p) => (p.spd || 'C') + ' ' + (p.con || 'C') + ' ' + (p.pow || 'C') + ' ' + (p.def || 'C');
   const bench = () => o.team.lineup.filter((p) => !starters.some((s) => s.name === p.name) && !(dh && dh.name === p.name));
@@ -73,7 +79,7 @@
     return (
       '<div class="lu-card ' + kind + sel + (p.pos === 'P' && kind === 'order' ? ' is-p' : '') + '" draggable="true" data-kind="' + kind + '" data-name="' + esc(p.name) + '">' +
       (kind === 'order' ? '<span class="lu-n">' + (i + 1) + '</span>' : '') +
-      '<span class="lu-name">#' + p.num + ' ' + esc(p.name) + (p.pitcher || p.fav === 'P' ? ' <span class="lu-pmark" title="' + t('edPitT') + '">P</span>' : '') + '</span>' +
+      '<span class="lu-name">#' + p.num + ' ' + esc(p.name) + (o.mePick && kind === 'order' && p.name === meName ? ' <span class="lu-me">' + t('meTag') + '</span>' : '') + (p.pitcher || p.fav === 'P' ? ' <span class="lu-pmark" title="' + t('edPitT') + '">P</span>' : '') + '</span>' +
       '<span class="lu-gr" title="' + t('speedTitle') + '">' + grades(p) + '</span>' +
       (p.fav ? '<span class="lu-fav" title="' + t('edFav') + '">♥ ' + esc(p.fav) + '</span>' : '') +
       info +
@@ -83,6 +89,7 @@
   }
 
   function render() {
+    meOk();
     if (!root) return;
     const tm = o.team;
     const pit = starters.find((p) => p.pos === 'P');
@@ -98,10 +105,11 @@
       const sel = picked && picked.name === p.name ? ' picked' : '';
       const favHere = p.fav === p.pos || (p.fav === 'CF' && p.pos === 'RC');
       const fav = p.fav && !favHere ? ' title="' + esc(t('edFav') + ': ' + p.fav) + '"' : '';
-      html += '<div class="lu-spot' + sel + (favHere ? ' fav' : '') + '" draggable="true" data-kind="field" data-name="' + esc(p.name) + '" style="left:' + left(xy.x) + '%;top:' + top(xy.y) + '%"' + fav + '><b>' + esc(p.pos) + '</b><span>#' + p.num + ' ' + esc(short(p.name)) + '</span></div>';
+      html += '<div class="lu-spot' + sel + (favHere ? ' fav' : '') + '" draggable="true" data-kind="field" data-name="' + esc(p.name) + '" style="left:' + left(xy.x) + '%;top:' + top(xy.y) + '%"' + fav + '><b>' + esc(p.pos) + (o.mePick && p.name === meName ? ' · ' + t('meTag') : '') + '</b><span>#' + p.num + ' ' + esc(short(p.name)) + '</span></div>';
     }
     html += '</div>';
     if (pit) html += '<p class="lu-pinfo">' + t('luPitcher') + ': <b>#' + pit.num + ' ' + esc(pit.name) + '</b> · ' + t('pitchGrades', { hand: pit.throws || 'R', velo: pit.velo || 'C', ctl: pit.ctl || 'C' }) + (o.info && o.info(pit, 'p') ? ' · ' + esc(o.info(pit, 'p')) : '') + '</p>';
+    if (o.mePick) html += '<p class="lu-mepick">' + t('luMe') + ' <select id="lu-me">' + starters.map((p) => '<option value="' + esc(p.name) + '"' + (p.name === meName ? ' selected' : '') + '>' + esc(p.pos) + ' #' + p.num + ' ' + esc(p.name) + '</option>').join('') + '</select></p>';
     if (note) html += '<p class="lu-note">' + esc(note) + '</p>';
     html += '<p class="dim small">' + t('luFavNote') + '</p></div></div>';
     // bench
@@ -209,6 +217,7 @@
       } else dh = null;
     } else if (el.id === 'lu-dh-name') dh.name = el.value;
     else if (el.id === 'lu-dh-for') dh.for = el.value;
+    else if (el.id === 'lu-me') meName = el.value;
     else return;
     render();
   }
@@ -260,7 +269,7 @@
         lineup.push({ ...fielder, noBat: true });
       }
     }
-    o.onDone({ ...o.team, lineup, roster: o.team.lineup.map((p) => ({ ...p })) });
+    o.onDone({ ...o.team, lineup, roster: o.team.lineup.map((p) => ({ ...p })), me: meOk() });
   }
   function back() {
     if (o.onBack) o.onBack();
@@ -287,6 +296,7 @@
       dh = null;
       picked = null;
       note = '';
+      meName = opts.meName || null;
       // 10 fielders: no CF, but left-centre (LC) and right-centre (RC)
       const ten = opts.players === 10;
       initial = opts.lineup.lineup.map((p) => (ten && p.pos === 'CF' ? { ...p, pos: 'RC' } : !ten && p.pos === 'RC' ? { ...p, pos: 'CF' } : { ...p }));

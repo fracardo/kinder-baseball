@@ -612,8 +612,12 @@
   // A play holds: type, landing, fielder, time (seconds until the fielder can throw),
   // plan (where runners get to safely), coverage (who covers which base),
   // decision (infield throw), send (a runner who may try for one more base) + relay (throw choices).
-  function ballInPlay(s, hit, rng) {
-    const layout = fielderLayout(s.settings.players);
+  // opts (mode "one fielder"): absent = a position that does not go for the ball (you chose another job),
+  // protect = a position that never forgets its base (you decide that yourself)
+  function ballInPlay(s, hit, rng, opts) {
+    const o = opts || {};
+    const layout = fielderLayout(s.settings.players).map((f) => (o.absent && f.pos === o.absent ? { ...f, x: 0, y: -900 } : f));
+    MODE = o;
     const landing = toXY(hit.d, hit.angle);
     const play = { hit, landing, batter: currentBatter(s).idx, layout };
 
@@ -730,16 +734,7 @@
           }
         }
         maybeForget(s, play, rng, play.decision.forced.filter((b) => b <= 3)); // only a base a throw should go to
-        if (play.forgot) {
-          // nobody at that base: holding the ball is an option, and the best play avoids that base
-          const d = play.decision;
-          d.options = d.options.concat('hold');
-          if (d.best === play.forgot && play.self[play.forgot]) d.best = 's' + play.forgot;
-          else if (d.best === play.forgot) {
-            const alt = d.forced.filter((b) => b !== play.forgot).sort((a, b) => b - a)[0];
-            d.best = alt || 'hold';
-          }
-        }
+        grounderForgot(play);
         return play;
       }
       // through the infield (or through his legs: an error): an outfielder runs it down
@@ -1455,7 +1450,7 @@
     }
     if (play.type === 'hr') out = resolveHR(s, play);
     else if (play.type === 'caught') out = resolveCaught(s, play, choices, rng);
-    else if (play.type === 'grounder') out = resolveGrounder(s, play, choices.throwTo, rng, choices.dp);
+    else if (play.type === 'grounder') out = resolveGrounder(s, play, choices.throwTo, rng, choices.dp, choices);
     else out = resolveHit(s, play, choices, rng);
     endAtBat(s);
     return out;
@@ -1544,7 +1539,7 @@
       const nb = s.bases.slice();
       for (const g of chosen) {
         // the throw goes to one base; via the cut-off man it is slower
-        const p = c.relay === g.to ? (coverReady(s, play, g.to) ? g.pOut : 0) : c.relay === 'cut' && g.to === play.target ? g.pOut * 0.6 : 0;
+        const p = c.receive === 'base' && c.relay === g.to ? 0 : c.relay === g.to ? (coverReady(s, play, g.to) ? g.pOut : 0) : c.relay === 'cut' && g.to === play.target ? g.pOut * 0.6 : 0;
         const isOut = s.outs < 3 && rng() < p;
         moves.push({ runner: g.runner, from: g.from, to: g.to, out: isOut });
         nb[g.from] = null;
@@ -1569,7 +1564,7 @@
 
   // base: 1-4 = throw there, 's1'..'s3' = the fielder runs there himself, 'hold' = keep the ball
   // goDp = false: the fielder does not try the relay to first after the lead out
-  function resolveGrounder(s, play, base, rng, goDp) {
+  function resolveGrounder(s, play, base, rng, goDp, c) {
     let selfRun = false;
     let tagRun = 0;
     if (typeof base === 'string' && base[0] === 's') {
@@ -1630,12 +1625,15 @@
       const rIdx = runnerTo(base);
       const tRunner = (base === 1 ? BAT_DELAY : play.runDelay || 0) + 90 / runnerV(s, rIdx);
       const tBall = selfRun && play.selfTime ? play.selfTime.mine : play.time + throwTime(play.fieldAt || play.landing, base, armOf(s)) + coverWait(s, play, base);
-      const margin = tRunner - tBall + (tagPlay ? -0.4 : 0); // a tag takes a moment longer
+      // mode "one fielder": you take the throw: on a force play the tag is slower; without a force you must tag
+      const extraTag = c && c.receive === 'tag' && !tagPlay ? -0.4 : 0;
+      const margin = tRunner - tBall + (tagPlay ? -0.4 : 0) + extraTag; // a tag takes a moment longer
       // the fielder at the base: the one covering it (or the fielder himself when he runs it)
       const recv = selfRun ? play.fielder : play.coverage && play.coverage.bases[base] >= 0 ? play.coverage.bases[base] : play.fielder;
       const dg = defGrade(s, recv, play.layout);
       let pOut;
-      if (tagRun) pOut = 1; // the runner has to go right past him
+      if (c && c.receive === 'base' && tagPlay) pOut = 0; // he only stepped on the base: not enough without a force
+      else if (tagRun) pOut = 1; // the runner has to go right past him
       else if (bunt && base === 1) pOut = OUT_P[1]; // a bunt: its own chance (speed and placement)
       else if (margin > 0.25) pOut = 1;
       else if (margin < -0.25) pOut = 0;
@@ -1651,10 +1649,11 @@
         if (!bunt && base !== 1 && outsBefore < 2 && goDp !== false && rng() < dpP) dp = true; // relay to first
       } else {
         result = 'safe';
-        if (bunt && base === 1) safeWhy = 'bunt';
+        if (c && c.receive === 'base' && tagPlay) safeWhy = 'noTag';
+        else if (bunt && base === 1) safeWhy = 'bunt';
         else if (!ballFirst) safeWhy = margin < -0.25 ? 'beatThrow' : 'close';
         else safeWhy = tagRun ? 'missedTag' : selfRun ? 'missedBag' : rng() < 0.55 ? 'dropped' : 'offBase';
-        if (ballFirst && !(bunt && base === 1)) {
+        if (ballFirst && !(bunt && base === 1) && safeWhy !== 'noTag') {
           addError(s);
           out.errBy = recv;
         }
@@ -1725,12 +1724,42 @@
   }
 
   // Young players sometimes forget to cover their base (more often on weaker teams)
+  let MODE = {};
   function maybeForget(s, play, rng, bases) {
     if (!rng || !play.coverage || rng() >= 0.05 * (1.5 - 0.5 * fieldR(s))) return;
-    const cands = bases.filter((b) => play.coverage.bases[b] >= 0 && play.coverage.bases[b] !== play.fielder);
+    const cands = bases.filter((b) => play.coverage.bases[b] >= 0 && play.coverage.bases[b] !== play.fielder && !(MODE.protect && play.layout[play.coverage.bases[b]].pos === MODE.protect));
     if (!cands.length) return;
     play.forgot = cands[Math.floor(rng() * cands.length)];
     applyForgot(play);
+  }
+  // nobody at that base: holding the ball is an option, and the best play avoids that base
+  function grounderForgot(play) {
+    if (!play.forgot || play.type !== 'grounder' || !play.decision || play.decision.options.includes('hold')) return;
+    const d = play.decision;
+    d.options = d.options.concat('hold');
+    if (d.best === play.forgot && play.self && play.self[play.forgot]) d.best = 's' + play.forgot;
+    else if (d.best === play.forgot || d.best === 't' + (play.forgot - 1)) {
+      const alt = d.forced.filter((b) => b !== play.forgot).sort((a, b) => b - a)[0];
+      d.best = alt || 'hold';
+    }
+  }
+  // mode "one fielder": you did not go to your base (b), or you were not the cut-off man (b = 'cut')
+  function leaveJob(play, b) {
+    const cov = play.coverage;
+    if (!cov) return;
+    if (b === 'cut') {
+      cov.cutMissing = true;
+      if (play.relay && play.relay.options.includes('cut')) {
+        play.relay.options = play.relay.options.filter((x) => x !== 'cut');
+        if (play.relay.best === 'cut') play.relay.best = play.relay.options.find((x) => x === play.target) || play.relay.options[0];
+      }
+      return;
+    }
+    if (!play.forgot) {
+      play.forgot = b;
+      applyForgot(play);
+      grounderForgot(play);
+    } else cov.bases[b] = -1;
   }
   function applyForgot(play) {
     if (!play.forgot || !play.coverage) return;
@@ -1799,7 +1828,8 @@
     let trailersExtra = false;
 
     if (attempt) {
-      if (c.relay === attempt.to) {
+      if (c.relay === attempt.to && c.receive === 'base') trailersExtra = false;
+      else if (c.relay === attempt.to) {
         if (rng() < attempt.pOut) attemptOut = true;
         else trailersExtra = true; // the throw went through, the others move up
       } else if (c.relay === 'cut') {
@@ -2092,6 +2122,7 @@
     validTags,
     pitcherIdx,
     checkPitchLimit,
+    leaveJob,
     pitchLimitOptions,
     circleInfo,
     resolveCircle,
