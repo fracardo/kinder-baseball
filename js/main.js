@@ -788,8 +788,8 @@
       for (const m of play.plan) {
         const planFeet = (m.to - m.from) * 90;
         const isCand = play.send && play.send.runner === m.runner;
-        // your runners who may stop are shown where they really are when you decide (at least rounding the base they must take)
-        const cap = holdable.has(m.runner) ? Math.max((m.min - m.from) * 90 + 12, planFeet) : isCand ? planFeet + 12 : planFeet; // the lead runner rounds the base
+        // your runners decide right after rounding the base they must take, not when they are almost at the next one
+        const cap = holdable.has(m.runner) ? Math.min((m.min - m.from) * 90 + 12, planFeet + 12) : isCand ? planFeet + 12 : planFeet; // the lead runner rounds the base
         running.push({ runner: m.runner, d: E.runnerProgress(play, m.from, cap, E.runnerV(s, m.runner)) });
       }
     } else if (play.type === 'grounder') {
