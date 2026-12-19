@@ -335,6 +335,15 @@
     return s.settings.difficulty === 'hard' ? 0.95 : s.settings.difficulty === 'normal' ? 0.85 : 0.7;
   }
   function computerPick(s, decision, rng) {
+    if (decision.forced) {
+      // an infield grounder: a mistake is a throw to another base where a force is on (or holding the ball),
+      // never a throw to a base nobody has to run to; with only the batter running mistakes are rare
+      const baseOf = (o) => (typeof o === 'string' ? (o[0] === 's' ? Number(o.slice(1)) : o[0] === 't' ? Number(o.slice(1)) + 1 : null) : o);
+      const sensible = decision.options.filter((o) => o !== decision.best && baseOf(o) !== baseOf(decision.best) && (o === 'hold' || decision.forced.includes(baseOf(o))));
+      const missP = (1 - skill(s)) * (decision.forced.length === 1 ? 0.25 : 0.8);
+      if (!sensible.length || rng() >= missP) return decision.best;
+      return sensible[Math.floor(rng() * sensible.length)];
+    }
     if (rng() < skill(s)) return decision.best;
     const others = decision.options.filter((o) => o !== decision.best);
     return others[Math.floor(rng() * others.length)];
