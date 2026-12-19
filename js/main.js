@@ -651,11 +651,32 @@
     const kind = correct.startsWith('cover') ? 'cover' : correct;
     const base = correct.startsWith('cover') ? baseName(Number(correct.slice(5))) : '';
     const ex = [];
+    const spotOf = (v) => {
+      if (v === 'field') return { x: ball.x, y: ball.y };
+      if (v.startsWith('cover')) return { ...E.BASE_XY[Number(v.slice(5))] };
+      if (v === 'cut') return cov.cutSpot ? { ...cov.cutSpot } : { x: (ball.x + E.BASE_XY[2].x) / 2, y: (ball.y + E.BASE_XY[2].y) / 2 };
+      if (v === 'backup') {
+        const m = cov.moves.filter((x) => x.fielder === mi).pop();
+        if (m) return { x: m.x, y: m.y };
+        const d = Math.hypot(ball.x - f.x, ball.y - f.y) || 1;
+        return { x: f.x + ((ball.x - f.x) * 15) / d, y: f.y + ((ball.y - f.y) * 15) / d };
+      }
+      return { x: f.x, y: f.y };
+    };
     if (ok) ex.push(t('exRoleGood', { role: roleLabel(correct) }), t('exRoleWhy_' + kind, { base }));
     else {
       ex.push(t('exRoleBad', { pick: roleLabel(pick), role: roleLabel(correct) }), t('exRoleWhy_' + kind, { base }));
       if (kind === 'cover') ex.push(t('exRoleMissCover', { base }));
       if (kind === 'cut') ex.push(t('exRoleMissCut'));
+    }
+    if (game && game.meStats) {
+      if (!game.meStats.log) game.meStats.log = [];
+      game.meStats.log.push({
+        kind: 'role', inn: s.inning, half: s.half, outs: s.outs, on: [1, 2, 3].filter((b) => s.bases[b] !== null),
+        pos: myPos, type: t('exType_' + res.hit.type), dir: t('exDir_' + dir), ok, pick: roleLabel(pick), role: roleLabel(correct),
+        why: t('exRoleWhy_' + kind, { base }), miss: kind === 'cover' ? t('exRoleMissCover', { base }) : kind === 'cut' ? t('exRoleMissCut') : kind === 'field' ? t('exRoleMissField') : '',
+        ball: { x: ball.x, y: ball.y }, from: { x: f.x, y: f.y }, went: spotOf(pick), should: spotOf(correct),
+      });
     }
     if (ok) return { pick, ex, move: null, redo: false };
     // where you run instead
@@ -694,6 +715,11 @@
     if (v === null) return null;
     const best = forced ? 'base' : 'tag';
     meCount(v === best);
+    if (game && game.meStats) {
+      if (!game.meStats.log) game.meStats.log = [];
+      const s = game;
+      game.meStats.log.push({ kind: 'recv', inn: s.inning, half: s.half, outs: s.outs, on: [1, 2, 3].filter((b) => s.bases[b] !== null), base, ok: v === best, pick: t(v === 'base' ? 'recvBase' : 'recvTag'), role: t(best === 'base' ? 'recvBase' : 'recvTag'), why: t(forced ? 'exRecvBad_force' : 'exRecvBad_tag') });
+    }
     exAdd(t('exRecvYou', { pick: t(v === 'base' ? 'recvBase' : 'recvTag') }), v === best ? t('exGood') : t(forced ? 'exRecvBad_force' : 'exRecvBad_tag'));
     return v;
   }
@@ -1361,8 +1387,15 @@
         const sub = (s.subbed[s.me.team] || []).find((x) => x.player.name === s.me.name);
         f = sub ? sub.f : null;
       }
+      const bad = (s.meStats.log || []).filter((x) => !x.ok);
+      $('btn-review').hidden = !bad.length;
+      $('review-label').textContent = t('reviewBtn', { n: bad.length });
+      $('over-review').hidden = true;
+      $('over-review').innerHTML = '';
+      reviewData = bad;
       $('over-extra').textContent += t('meSummary', { name: s.me.name, ok: s.meStats.ok, total: s.meStats.total, po: f ? f.po : 0, a: f ? f.a : 0, e: f ? f.e : 0 }) + '  ';
     }
+    if (!s.me || !s.meStats) $('btn-review').hidden = true;
     $('again-label').dataset.t = seasonGame === null ? 'playAgain' : 'toSeason';
     if (seasonGame !== null) {
       BB.SeasonUI.recordPlayed(seasonGame, s);
@@ -1373,6 +1406,53 @@
     if (s.winner !== null && s.winner === s.human) Snd.cheer();
     Snd.say(title);
     show('over');
+  }
+
+  // Mode "one fielder": look at your wrong decisions again, each with a small field drawing
+  let reviewData = [];
+  function reviewSvg(x) {
+    const P = (p) => (p.x * 1.1).toFixed(1) + ',' + (-p.y * 1.1).toFixed(1);
+    const B = E.BASE_XY;
+    // zoom in on what matters: the diamond, the ball and the runs
+    const pts = [B[0], B[1], B[2], B[3]].concat(x.ball ? [x.ball, x.from, x.went, x.should] : []);
+    let x0 = Math.min(...pts.map((p) => p.x * 1.1)) - 25, x1 = Math.max(...pts.map((p) => p.x * 1.1)) + 25;
+    let y0 = Math.min(...pts.map((p) => -p.y * 1.1)) - 25, y1 = Math.max(...pts.map((p) => -p.y * 1.1)) + 25;
+    let w = x1 - x0, hh = y1 - y0;
+    if (w < hh * 1.25) { x0 -= (hh * 1.25 - w) / 2; w = hh * 1.25; } else { y0 -= (w / 1.25 - hh) / 2; hh = w / 1.25; }
+    const k = Math.max(1, w / 260); // markers grow when the drawing shows more of the field
+    let h = '<svg viewBox="' + [x0, y0, w, hh].map((v) => v.toFixed(1)).join(' ') + '" class="rv-field">';
+    h += '<path d="M0,0 L' + P({ x: -200, y: 200 }) + ' A' + 300 + ' ' + 300 + ' 0 0 1 ' + P({ x: 200, y: 200 }) + ' Z" fill="#3f8a3a"/>';
+    h += '<path d="M' + P(B[0]) + ' L' + P(B[1]) + ' L' + P(B[2]) + ' L' + P(B[3]) + ' Z" fill="#c9965a" stroke="#fff" stroke-width="1.5"/>';
+    for (const b of [1, 2, 3]) h += '<rect x="' + (B[b].x * 1.1 - 4) + '" y="' + (-B[b].y * 1.1 - 4) + '" width="8" height="8" fill="#fff"/>';
+    for (const b of x.on || []) h += '<circle cx="' + B[b].x * 1.1 + '" cy="' + (-B[b].y * 1.1 - 10 * k) + '" r="' + 5 * k + '" fill="#e63946" stroke="#fff"/>';
+    const arrow = (a, b, col) => '<line x1="' + a.x * 1.1 + '" y1="' + -a.y * 1.1 + '" x2="' + b.x * 1.1 + '" y2="' + -b.y * 1.1 + '" stroke="' + col + '" stroke-width="' + 3 * k + '" marker-end="url(#ah' + col.slice(1) + ')"/>';
+    h += '<defs>' + ['#ff6b6b', '#7ee08a'].map((c) => '<marker id="ah' + c.slice(1) + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="' + c + '"/></marker>').join('') + '</defs>';
+    if (x.ball) {
+      const bx = x.ball.x * 1.1, by = -x.ball.y * 1.1, r = 7 * k;
+      h += '<g stroke="#ffd166" stroke-width="' + 3 * k + '"><line x1="' + (bx - r) + '" y1="' + (by - r) + '" x2="' + (bx + r) + '" y2="' + (by + r) + '"/><line x1="' + (bx + r) + '" y1="' + (by - r) + '" x2="' + (bx - r) + '" y2="' + (by + r) + '"/></g>';
+      if (Math.hypot(x.went.x - x.from.x, x.went.y - x.from.y) > 3) h += arrow(x.from, x.went, '#ff6b6b');
+      if (Math.hypot(x.should.x - x.from.x, x.should.y - x.from.y) > 3) h += arrow(x.from, x.should, '#7ee08a');
+      h += '<circle cx="' + x.should.x * 1.1 + '" cy="' + -x.should.y * 1.1 + '" r="' + 9 * k + '" fill="none" stroke="#7ee08a" stroke-width="' + 2.5 * k + '"/>';
+      h += '<circle cx="' + x.from.x * 1.1 + '" cy="' + -x.from.y * 1.1 + '" r="' + 6 * k + '" fill="#ffd166" stroke="#1d3a1f" stroke-width="' + 2 * k + '"/>';
+    }
+    return h + '</svg>';
+  }
+  function toggleReview() {
+    const box = $('over-review');
+    if (!box.hidden) {
+      box.hidden = true;
+      return;
+    }
+    let h = '<h3>' + t('reviewTitle') + '</h3><p class="dim small">' + t('reviewLegend') + '</p>';
+    reviewData.forEach((x, i) => {
+      const when = (x.half === 0 ? t('top') : t('bottom')) + ' ' + x.inn + ' · ' + t('reviewOuts', { n: x.outs }) + ' · ' + (x.on.length ? t('reviewOn', { bases: x.on.map((b) => baseName(b)).join(', ') }) : t('reviewEmpty'));
+      const what = x.kind === 'role' ? t('reviewRole', { pos: x.pos, type: x.type, dir: x.dir }) : t('receiveAsk', { base: baseName(x.base) });
+      h += '<div class="rv-item">' + (x.kind === 'role' ? reviewSvg(x) : '') + '<div class="rv-text"><b>' + (i + 1) + '. ' + esc(what) + '</b><br><span class="dim">' + esc(when) + '</span><br>' +
+        '<span class="rv-bad">✗ ' + esc(t('reviewYou', { pick: x.pick })) + '</span><br><span class="rv-good">✓ ' + esc(t('reviewRight', { role: x.role })) + '</span><br>' + esc(x.why) + (x.miss ? ' ' + esc(x.miss) : '') + '</div></div>';
+    });
+    box.innerHTML = h;
+    box.hidden = false;
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function quitToMenu() {
@@ -1537,6 +1617,7 @@
     } else if (screen === 'over') {
       if (k === '1' || k === 'Enter') again();
       else if (k === '2' || k === 'Escape') show('menu');
+      else if (k === '3' && !$('btn-review').hidden) toggleReview();
     }
   });
 
@@ -1563,6 +1644,7 @@
   $('btn-quit').addEventListener('click', quitToMenu);
   $('btn-subs').addEventListener('click', openSubs);
   $('btn-again').addEventListener('click', again);
+  $('btn-review').addEventListener('click', toggleReview);
   $('btn-season').addEventListener('click', openSeason);
   $('btn-menu').addEventListener('click', () => show('menu'));
   document.addEventListener('pointerdown', () => Snd.unlock(), { once: true });

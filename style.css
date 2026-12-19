@@ -317,3 +317,12 @@ table.sortable th.sorth::after { content: attr(data-arrow); font-size: 0.8em; }
   .game-main > .field-wrap { height: calc(100dvh - 16px); width: auto; max-width: 62vw; }
   #choices button { font-size: 16px; flex: 1 1 45%; }
 }
+/* review of your mistakes (mode "one fielder") */
+#over-review { width: min(760px, 96vw); text-align: left; margin: 8px auto 24px; }
+#over-review h3 { margin: 6px 0; }
+.rv-item { display: flex; gap: 12px; align-items: flex-start; background: rgba(0,0,0,0.25); border-radius: 10px; padding: 10px; margin: 8px 0; }
+.rv-field { width: 190px; flex: none; background: #2c6b2a; border-radius: 8px; }
+.rv-text { line-height: 1.45; font-size: 15px; }
+.rv-bad { color: #ff8b8b; font-weight: 600; }
+.rv-good { color: #7ee08a; font-weight: 600; }
+@media (max-width: 560px) { .rv-item { flex-direction: column; } .rv-field { width: 100%; } }
